@@ -479,6 +479,13 @@ func (b *promptBuilder) splitMemory(text string) string {
 				chunk = chunk[:j]
 			}
 		}
+		// OpenCode's skills, date and environment lines after an Instructions from: block aren't the file's
+		if s.openCodeish {
+			if j := openCodeFileEnd(chunk); j < len(chunk) {
+				rest.WriteString("\n" + strings.TrimLeft(chunk[j:], "\n"))
+				chunk = chunk[:j]
+			}
+		}
 		b.add(PartMemory, s.path, memoryTag(s.path, s.desc), tokensOf(chunk), txt("", chunk))
 	}
 	return rest.String()
@@ -501,6 +508,29 @@ func piFileEnd(chunk string) int {
 	}
 	if j := strings.Index(chunk, "\nCurrent date: "); j >= 0 && j < end {
 		end = j
+	}
+	return end
+}
+
+// openCodeFileEnd is where an OpenCode instruction file's text ends: at its
+// skills block, date line, or environment block.
+func openCodeFileEnd(chunk string) int {
+	end := len(chunk)
+	for _, marker := range []string{
+		"\n" + skillsBlockLead,
+		"\nSkills provide specialized instructions",
+		"\nToday's date: ",
+		"\nHere is some useful information about the environment you are running in:",
+		"\nThe environment you are running in is now:",
+		"\n<env>\n",
+		"\n<env>\r\n",
+	} {
+		if j := strings.Index(chunk, marker); j >= 0 && j < end {
+			end = j
+		}
+	}
+	if m := skillsBlock.FindStringIndex(chunk); m != nil && m[0] < end {
+		end = m[0]
 	}
 	return end
 }

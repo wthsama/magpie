@@ -464,3 +464,54 @@ func TestPromptOfPiMemory(t *testing.T) {
 		t.Fatal("a heading outside Pi's context was taken")
 	}
 }
+
+// OpenCode's instruction files end before its environment block, date line,
+// or skills block rather than swallowing the rest of the system message.
+func TestPromptOfOpenCodeMemoryEnds(t *testing.T) {
+	emptyWithEnv := "Instructions from: /home/u/.claude/CLAUDE.md\n\n" +
+		"Today's date: Wed Dec 02 2026\n\n" +
+		"Here is some useful information about the environment you are running in:\n" +
+		"<env>\n  Working directory: /home/u/proj\n</env>\n" +
+		strings.Repeat("Trailing system instructions.\n", 40)
+	b := newPromptBuilder()
+	rest := b.splitMemory(emptyWithEnv)
+	if !strings.HasPrefix(strings.TrimLeft(rest, "\n"), "Today's date: Wed Dec 02 2026") || !strings.Contains(rest, "<env>") {
+		t.Fatalf("environment block was swallowed into memory: %q", rest)
+	}
+	header := "Instructions from: /home/u/.claude/CLAUDE.md\n"
+	if it, ok := itemOf(b.prompt(), PartMemory, "/home/u/.claude/CLAUDE.md"); !ok || it.Tokens != tokensOf(header) {
+		t.Fatalf("empty CLAUDE.md got %+v, want %d tokens", it, tokensOf(header))
+	}
+
+	raw, _ := json.Marshal(emptyWithEnv)
+	p := promptOf(provider.Chat, []byte(`{"model":"m","messages":[{"role":"system","content":`+string(raw)+`},{"role":"user","content":"hi"}]}`))
+	if p == nil {
+		t.Fatal("no prompt")
+	}
+	if _, ok := itemOf(p, PartSystem, "prompt"); !ok {
+		t.Fatalf("missing system part after split: %+v", partOf(p, PartSystem))
+	}
+
+	// Also stops at OpenCode's environment intro or <available_skills> when
+	// Today's date is absent.
+	withSkills := "Instructions from: /home/u/proj/AGENTS.md\n# Rules\nAlways test.\n\n" +
+		"Skills provide specialized instructions and workflows for specific tasks.\n" +
+		"<available_skills>\n  <skill><id>a</id></skill>\n</available_skills>\n\n" +
+		"Here is some useful information about the environment you are running in:\n" +
+		"<env>\n  Working directory: /home/u/proj\n</env>"
+	rawSkills, _ := json.Marshal(withSkills)
+	ps := promptOf(provider.Chat, []byte(`{"model":"m","messages":[{"role":"system","content":`+string(rawSkills)+`},{"role":"user","content":"hi"}]}`))
+	if ps == nil {
+		t.Fatal("no prompt")
+	}
+	wantBody := "Instructions from: /home/u/proj/AGENTS.md\n# Rules\nAlways test.\n"
+	if it, ok := itemOf(ps, PartMemory, "/home/u/proj/AGENTS.md"); !ok || it.Tokens != tokensOf(wantBody) {
+		t.Fatalf("AGENTS.md got %+v, want %d tokens", it, tokensOf(wantBody))
+	}
+	if _, ok := itemOf(ps, PartSkills, "skills"); !ok {
+		t.Fatalf("skills swallowed into memory: %+v", ps.Parts)
+	}
+	if _, ok := itemOf(ps, PartSystem, "prompt"); !ok {
+		t.Fatalf("env swallowed into memory: %+v", ps.Parts)
+	}
+}
