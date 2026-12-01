@@ -427,8 +427,9 @@ func memoryTag(path, desc string) string {
 	case d != "":
 		return "project"
 	}
-	if strings.Contains(path, "/.claude/") || strings.Contains(path, "/.codex/") || strings.Contains(path, "/.config/") ||
-		strings.Contains(path, "/.pi/") {
+	p := strings.ReplaceAll(path, "\\", "/")
+	if strings.Contains(p, "/.claude/") || strings.Contains(p, "/.codex/") || strings.Contains(p, "/.config/") ||
+		strings.Contains(p, "/.pi/") {
 		return "user"
 	}
 	return "project"

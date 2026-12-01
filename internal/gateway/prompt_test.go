@@ -464,3 +464,33 @@ func TestPromptOfPiMemory(t *testing.T) {
 		t.Fatal("a heading outside Pi's context was taken")
 	}
 }
+
+// Windows paths with backslashes under user config folders (.claude, .codex,
+// .config, .pi) must still be tagged "user" rather than "project".
+func TestMemoryTagWindowsPaths(t *testing.T) {
+	cases := []struct {
+		path string
+		want string
+	}{
+		{`C:\Users\alice\.claude\CLAUDE.md`, "user"},
+		{`C:\Users\alice\.codex\AGENTS.md`, "user"},
+		{`C:\Users\alice\.config\opencode\AGENTS.md`, "user"},
+		{`C:\Users\alice\.pi\agent\AGENTS.md`, "user"},
+		{`D:\work\proj\CLAUDE.md`, "project"},
+		{`D:\work\proj\AGENTS.md`, "project"},
+	}
+	for _, tc := range cases {
+		if got := memoryTag(tc.path, ""); got != tc.want {
+			t.Errorf("memoryTag(%q, \"\") = %q, want %q", tc.path, got, tc.want)
+		}
+	}
+
+	raw, _ := json.Marshal("Instructions from: C:\\Users\\alice\\.claude\\CLAUDE.md\nbe brief")
+	p := promptOf(provider.Chat, []byte(`{"model":"m","messages":[{"role":"system","content":`+string(raw)+`},{"role":"user","content":"hi"}]}`))
+	if p == nil {
+		t.Fatal("no prompt")
+	}
+	if it, ok := itemOf(p, PartMemory, `C:\Users\alice\.claude\CLAUDE.md`); !ok || it.Tag != "user" {
+		t.Fatalf("Windows user CLAUDE.md got %+v, want tag \"user\"", partOf(p, PartMemory))
+	}
+}
